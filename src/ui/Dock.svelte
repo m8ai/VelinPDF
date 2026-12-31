@@ -102,7 +102,7 @@
       <input
         id="page-input" inputmode="numeric" aria-label={L("Seite", "Page")} style:width="{Math.max(2, String(tab.info!.pageCount).length) + 1}ch"
         value={editingPage ? pageText : tab.page + 1}
-        onfocus={(e) => { editingPage = true; pageText = String(tab.page + 1); requestAnimationFrame(() => (e.target as HTMLInputElement).select()); }}
+        onfocus={(e) => { editingPage = true; pageText = String(tab.page + 1); const el = e.currentTarget, before = pageText; el.select(); requestAnimationFrame(() => { if (document.activeElement === el && pageText === before) el.select(); }); }}
         oninput={(e) => (pageText = e.currentTarget.value)}
         onblur={() => (editingPage = false)} />
       <span>/ {tab.info!.pageCount}</span>

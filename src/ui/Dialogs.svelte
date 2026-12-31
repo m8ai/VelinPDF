@@ -2,7 +2,7 @@
   import { app, applySettings, current, renameCurrent, toast } from "../app.svelte.ts";
   import { comboOf, commands, prettyKey } from "../commands.ts";
   import { Cancelled } from "../engine/client.ts";
-  import { host } from "../host.ts";
+  import { canGlass, host } from "../host.ts";
   import { L } from "../i18n.ts";
   import { parseRange, printDocument } from "../print.ts";
   import { paths, saveSettings, settings } from "../settings.svelte.ts";
@@ -119,7 +119,7 @@
     </select>
   </label>
 {/snippet}
-{#snippet toggle(label: string, key: "continuous" | "restoreSession" | "rememberFiles" | "autoReload" | "showLinks")}
+{#snippet toggle(label: string, key: "continuous" | "restoreSession" | "rememberFiles" | "autoReload" | "showLinks" | "translucent")}
   <label class="switch"><span>{label}</span><input type="checkbox" bind:checked={settings[key]} onchange={applySettings} /></label>
 {/snippet}
 {#snippet text(label: string, key: "author" | "translateUrl" | "searchUrl" | "editorCommand", placeholder = "")}
@@ -178,6 +178,7 @@
         <div class="form scroll">
           <h3>{L("Aussehen", "Appearance")}</h3>
           {@render choice(L("Oberfläche", "Interface"), "theme", [["auto", L("Wie das System", "Match system")], ["light", L("Hell", "Light")], ["dark", L("Dunkel", "Dark")]])}
+          {#if canGlass}{@render toggle(L("Hintergrund leicht transparent", "Slightly translucent background"), "translucent")}{/if}
           {@render choice(L("Seitenfarben", "Page colors"), "pageColors", [["original", "Original"], ["sepia", "Sepia"], ["dark", L("Dunkel", "Dark")], ["auto", L("Wie die Oberfläche", "Match interface")]])}
           {@render choice(L("Sprache", "Language"), "language", [["auto", L("Wie das System", "Match system")], ["de", "Deutsch"], ["en", "English"]])}
           <label class="field"><span>{L("Abstand zwischen Seiten", "Gap between pages")}</span><input type="number" min="0" max="80" bind:value={settings.pageGap} onchange={() => { settings.pageGap = Math.max(0, settings.pageGap || 0); applySettings(); }} /></label>

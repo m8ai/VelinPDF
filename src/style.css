@@ -14,6 +14,10 @@
   --page-shadow: 0 0 0 1px rgb(220 255 240 / 0.07), 0 4px 18px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
+/* Nur der Hintergrund schimmert durch; Seiten, Leisten und Dialoge bleiben deckend. */
+@media screen and (not (prefers-reduced-transparency: reduce)) {
+  html.glass body { background: color-mix(in srgb, var(--canvas) 84%, transparent); }
+}
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--canvas); color: var(--ink); user-select: none; -webkit-user-select: none; cursor: default; }

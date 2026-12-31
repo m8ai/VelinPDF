@@ -1,0 +1,22 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "VelinPDF",
+        "width": 1180,
+        "height": 820,
+        "minWidth": 480,
+        "minHeight": 360,
+        "decorations": false,
+        "dragDropEnabled": true,
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        }
+      }
+    ]
+  }
+}

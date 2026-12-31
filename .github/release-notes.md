@@ -1,4 +1,8 @@
-Erste Version von VelinPDF, einem modernen, leichtgewichtigen Dokumentenbetrachter für PDF, EPUB, MOBI, FB2, XPS, Comics, DjVu, CHM und Bilder.
+## Neu in 0.1.1
+- **Wichtig:** Mehrmaliges Speichern derselben PDF konnte die Datei beschädigen oder Anmerkungen verlieren. Das ist behoben, bitte aktualisieren.
+- **macOS:** Seiten werden in voller Größe gedruckt, Text bleibt dabei gestochen scharf.
+- **macOS:** Menüleiste, Druck- und Dateidialoge folgen der Sprache der App.
+- Der App-Hintergrund ist leicht transparent (in den Einstellungen abschaltbar).
 
 ## Download
 - **Windows (64 Bit):** die Datei mit der Endung `-setup.exe`

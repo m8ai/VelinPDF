@@ -41,14 +41,23 @@ jobs:
       - run: npm run build
       - run: cargo test --lib --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build ${{ matrix.args }}
+      - name: Druckprobe (macOS)
+        if: matrix.name == 'macos'
+        run: |
+          cargo run --manifest-path src-tauri/Cargo.toml --example druckprobe -- tests/fixtures/sample.pdf druck.pdf
+          node tests/tools/check-print.mjs tests/fixtures/sample.pdf druck.pdf
       - name: Starttest (macOS)
         if: matrix.name == 'macos'
         run: |
           app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/VelinPDF.app
           lipo -info "$app/Contents/MacOS/velinpdf"
           codesign --verify --deep --strict "$app"
+          plutil -extract CFBundleLocalizations json -o - "$app/Contents/Info.plist"; echo
+          store="$HOME/Library/Application Support/app.velinpdf.reader"
+          mkdir -p "$store"; echo '{"language":"de"}' > "$store/settings.json"
           "$app/Contents/MacOS/velinpdf" "$PWD/tests/fixtures/sample.pdf" & pid=$!
           sleep 20
+          osascript tests/tools/mac-ui.applescript || echo "Oberfläche nicht auslesbar"
           screencapture -x start-macos.png || true
           kill $pid
       - name: Starttest (Windows)

@@ -21,10 +21,15 @@ export interface OpenRequest {
 
 export const desktop = isTauri();
 export const mac = /Mac/.test(navigator.platform);
+/** Fenster, die einen durchscheinenden Hintergrund haben (siehe tauri.*.conf.json). */
+export const canGlass = desktop && (mac || /Win/.test(navigator.platform));
 export const EXTENSIONS = [
   "pdf", "epub", "mobi", "prc", "azw", "fb2", "fbz", "xps", "oxps", "cbz", "cbr", "cb7", "cbt", "djvu", "djv",
   "chm", "svg", "txt", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "avif", "jp2", "jxr", "psd",
 ];
+
+/** Header dürfen nur ASCII enthalten, daher alles andere als \u-Escape. */
+const asHeader = (s: string) => JSON.stringify(s).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 const memory = new Map<string, File>();
 
@@ -89,9 +94,7 @@ export const host = {
   },
   async write(path: string, data: ArrayBuffer) {
     if (desktop) {
-      // Header dürfen nur ASCII enthalten, daher alles andere als \u-Escape.
-      const header = JSON.stringify(path).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-      await invoke("write_document", new Uint8Array(data), { headers: { "x-path": header } });
+      await invoke("write_document", new Uint8Array(data), { headers: { "x-path": asHeader(path) } });
     } else {
       memory.set(path, new File([data], basename(path)));
       download(basename(path), data);
@@ -146,6 +149,13 @@ export const host = {
   async print() {
     if (desktop) await invoke("print_window");
     else window.print();
+  },
+  /** macOS druckt fertige PDFs über PDFKit statt über die Web-Ansicht. */
+  printsPdf: desktop && mac,
+  printPdf: (data: ArrayBuffer, title: string, scaling: string) =>
+    invoke<void>("print_pdf", new Uint8Array(data), { headers: { "x-title": asHeader(title), "x-scaling": asHeader(scaling) } }),
+  async setLanguage(lang: "de" | "en") {
+    if (desktop) await invoke("set_menu_language", { german: lang === "de" });
   },
   async setFullscreen(on: boolean) {
     if (desktop) await getCurrentWindow().setFullscreen(on);

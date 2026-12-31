@@ -22,6 +22,11 @@ export function parseRange(s: string, count: number): number[] | null {
 }
 
 export async function printDocument(tab: Tab, job: PrintJob, progress: (share: number) => void, signal: AbortSignal) {
+  if (host.printsPdf) {
+    const data = await tab.engine!.printPdf(job.pages, job.dpi, signal);
+    await tab.syncEdit();
+    return host.printPdf(data, tab.title, job.scaling);
+  }
   const root = document.getElementById("print-root")!;
   root.replaceChildren();
   const urls: string[] = [];

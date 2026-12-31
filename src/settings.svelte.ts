@@ -6,6 +6,8 @@ import type { Zoom } from "./viewer/viewer.ts";
 export const defaults = {
   language: "auto" as "auto" | "de" | "en",
   theme: "auto" as "auto" | "light" | "dark",
+  /** Der Schreibtisch schimmert leicht durch den App-Hintergrund. */
+  translucent: true,
   /** Seitenfarben: wie gedruckt, Sepia, dunkel oder passend zur Oberfläche. */
   pageColors: "original" as "original" | "sepia" | "dark" | "auto",
   defaultZoom: "width" as Zoom,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { activity, app, current, isDark } from "../app.svelte.ts";
   import { handleKey } from "../commands.ts";
-  import { host, mac } from "../host.ts";
+  import { canGlass, host, mac } from "../host.ts";
   import { L, lang } from "../i18n.ts";
   import { settings } from "../settings.svelte.ts";
   import Dialogs from "./Dialogs.svelte";
@@ -20,7 +20,9 @@
   $effect(() => {
     document.documentElement.dataset.theme = isDark() ? "dark" : "light";
     document.documentElement.lang = lang();
+    document.documentElement.classList.toggle("glass", canGlass && settings.translucent);
   });
+  $effect(() => void host.setLanguage(lang()));
   $effect(() => host.setTitle(tab ? `${tab.title} – VelinPDF` : "VelinPDF"));
 
   function attach(node: HTMLElement, holder: HTMLElement) {

@@ -443,7 +443,7 @@ export class Tab {
 
   // ── Anmerkungen ──────────────────────────────────────────────────────
 
-  private async syncEdit() {
+  async syncEdit() {
     if (!this.info?.canAnnotate) return;
     this.edit = await this.engine!.editState();
     this.annotRev++;
@@ -496,6 +496,7 @@ export class Tab {
     try {
       const data = this.info?.kind === "pdf" ? await this.engine.save() : await host.read(this.path);
       await host.write(target, data);
+      if (this.info?.kind === "pdf") await this.engine.markSaved();
       if (target !== this.path) {
         this.path = target;
         this.remember(true);
@@ -505,6 +506,7 @@ export class Tab {
       this.hooks.toast(L("Gespeichert", "Saved"));
       return true;
     } catch (e) {
+      await this.syncEdit();
       this.hooks.toast(L("Speichern fehlgeschlagen: ", "Saving failed: ") + String((e as Error).message ?? e));
       return false;
     }

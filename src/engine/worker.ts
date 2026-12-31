@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /** Ein Worker je Dokument: Ein Absturz reißt keine anderen Tabs mit, und
  *  Schließen gibt den gesamten Speicher frei. */
-import { MuBackend } from "./mupdf-backend.ts";
+import { MuBackend, pdfFromJpegs } from "./mupdf-backend.ts";
 import type { DocInfo, LayoutOptions, OpenResult, SearchQuery } from "./types.ts";
 import type { Backend } from "./backend.ts";
 import { findAll } from "./textsearch.ts";
@@ -30,6 +30,12 @@ const api: Record<string, (...a: any[]) => unknown> = {
   },
   search(page: number, query: SearchQuery) {
     return findAll(doc!.text(page).text, query);
+  },
+  async printPdf(pages: number[], dpi: number) {
+    if (doc!.printPdf) return doc!.printPdf(pages);
+    const images: ArrayBuffer[] = [];
+    for (const p of pages) images.push(await doc!.jpeg(p, dpi));
+    return pdfFromJpegs(images, dpi);
   },
 };
 

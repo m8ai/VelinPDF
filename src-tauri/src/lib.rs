@@ -1,5 +1,8 @@
 mod chm;
 mod lzx;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub mod macos;
 
 use serde::Serialize;
 use std::io::Write;
@@ -115,15 +118,16 @@ fn write_atomic(path: &Path, data: &[u8]) -> Res<()> {
     result.map_err(err)
 }
 
+/// Header dürfen nur ASCII enthalten, Texte kommen darin deshalb als JSON.
+fn header(request: &Request<'_>, name: &str) -> Option<String> {
+    let v = request.headers().get(name)?.to_str().ok()?;
+    serde_json::from_str(v).ok()
+}
+
 /// Der Dokumentinhalt kommt als Rohdaten; der Pfad steckt JSON-kodiert im Header.
 #[tauri::command(async)]
 fn write_document(request: Request<'_>) -> Res<()> {
-    let path = request
-        .headers()
-        .get("x-path")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| serde_json::from_str::<String>(v).ok())
-        .ok_or("Zielpfad fehlt")?;
+    let path = header(&request, "x-path").ok_or("Zielpfad fehlt")?;
     match request.body() {
         InvokeBody::Raw(data) => write_atomic(Path::new(&path), data),
         InvokeBody::Json(v) => {
@@ -267,48 +271,59 @@ fn print_window(window: tauri::WebviewWindow) -> Res<()> {
     window.print().map_err(err)
 }
 
-#[cfg(target_os = "macos")]
-fn install_menu(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
-    // Bewusst ohne „Fenster schließen“: Cmd+W gehört den Tabs.
-    let menu = Menu::with_items(
-        app,
-        &[
-            &Submenu::with_items(
-                app,
-                "VelinPDF",
-                true,
-                &[
-                    &P::about(app, None, None)?,
-                    &P::separator(app)?,
-                    &P::hide(app, None)?,
-                    &P::hide_others(app, None)?,
-                    &P::show_all(app, None)?,
-                    &P::separator(app)?,
-                    &P::quit(app, None)?,
-                ],
-            )?,
-            &Submenu::with_items(
-                app,
-                "Edit",
-                true,
-                &[
-                    &P::cut(app, None)?,
-                    &P::copy(app, None)?,
-                    &P::paste(app, None)?,
-                    &P::select_all(app, None)?,
-                ],
-            )?,
-            &Submenu::with_items(app, "Window", true, &[&P::minimize(app, None)?])?,
-        ],
-    )?;
-    app.set_menu(menu)?;
+/// Druckt ein fertiges PDF über PDFKit (nur macOS). Die Web-Ansicht würde die
+/// Seiten dort verkleinern und nur Bilder drucken.
+#[tauri::command(async)]
+fn print_pdf(window: tauri::WebviewWindow, request: Request<'_>) -> Res<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let InvokeBody::Raw(data) = request.body() else {
+            return Err("PDF fehlt".into());
+        };
+        let data = data.clone();
+        let title = header(&request, "x-title").unwrap_or_default();
+        let fit = header(&request, "x-scaling").as_deref() != Some("actual");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let r = w.ns_window().map_err(err).and_then(|ptr| {
+                    let ns = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+                    macos::print(ns, &data, &title, fit)
+                });
+                let _ = tx.send(r);
+            })
+            .map_err(err)?;
+        rx.recv().map_err(err)?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, request);
+        Err("Nur unter macOS verfügbar".into())
+    }
+}
+
+/// Die Menüleiste folgt der Sprache der Oberfläche.
+#[tauri::command]
+fn set_menu_language(app: AppHandle, german: bool) -> Res<()> {
+    #[cfg(target_os = "macos")]
+    macos::install_menu(&app, german).map_err(err)?;
+    let _ = (app, german);
     Ok(())
 }
 
 pub fn run() {
     let cwd = std::env::current_dir().unwrap_or_default();
     let first = parse_args(&std::env::args().collect::<Vec<_>>(), &cwd);
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::home_dir() {
+        let settings = home
+            .join("Library/Application Support")
+            .join(&context.config().identifier)
+            .join("settings.json");
+        macos::apply_language(std::fs::read_to_string(settings).ok().as_deref());
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -332,14 +347,16 @@ pub fn run() {
             load_store,
             save_store,
             open_in_editor,
-            print_window
+            print_window,
+            print_pdf,
+            set_menu_language
         ])
         .setup(|_app| {
             #[cfg(target_os = "macos")]
-            install_menu(_app.handle())?;
+            macos::install_menu(_app.handle(), macos::system_is_german())?;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("VelinPDF konnte nicht gestartet werden")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]

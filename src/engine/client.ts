@@ -95,6 +95,8 @@ export class Engine {
   redo = () => this.call<void>("redo");
   editState = () => this.call<EditState>("editState");
   save = () => this.call<ArrayBuffer>("save");
+  markSaved = () => this.call<void>("markSaved");
+  printPdf = (pages: number[], dpi: number, signal?: AbortSignal) => this.call<ArrayBuffer>("printPdf", [pages, dpi], Priority.urgent, signal);
   attachment = (name: string) => this.call<ArrayBuffer>("attachment", [name]);
 
   destroy() {

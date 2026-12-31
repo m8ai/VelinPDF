@@ -59,6 +59,9 @@ export class MuBackend implements Backend {
   private reflow = false;
   private layoutOpts: LayoutOptions;
   private savedAt = 0;
+  /** Änderungen stecken schon im Grunddokument, aber noch nicht in der Datei. */
+  private unsaved = false;
+  private password = "";
 
   constructor(data: ArrayBuffer, name: string, layout: LayoutOptions) {
     this.layoutOpts = layout;
@@ -96,6 +99,7 @@ export class MuBackend implements Backend {
   unlock(password: string) {
     if (!this.doc.authenticatePassword(password)) return false;
     this.locked = false;
+    this.password = password;
     this.init();
     return true;
   }
@@ -493,21 +497,71 @@ export class MuBackend implements Backend {
   editState(): EditState {
     if (!this.pdf) return { dirty: false, canUndo: false, canRedo: false };
     return {
-      dirty: this.pdf.getJournal().position !== this.savedAt,
+      dirty: this.unsaved || this.pdf.getJournal().position !== this.savedAt,
       canUndo: this.pdf.canUndo(),
       canRedo: this.pdf.canRedo(),
     };
   }
 
-  save(): ArrayBuffer {
+  /** Aktueller Stand als Datei. MuPDF kann ein Dokument nur einmal fehlerfrei
+   *  inkrementell schreiben: Ein zweiter Lauf verlöre Änderungen oder ergäbe eine
+   *  defekte Datei. Deshalb geht es danach mit dem frisch geschriebenen Stand weiter. */
+  private snapshot(): ArrayBuffer {
     if (!this.pdf) throw new Error("Nur PDF-Dateien lassen sich speichern.");
+    const dirty = this.editState().dirty;
     // Inkrementell bleibt das Original samt Signaturen Byte für Byte erhalten.
-    const opts = this.pdf.canBeSavedIncrementally() ? "incremental" : "garbage,compress";
-    const buf = this.pdf.saveToBuffer(opts);
-    const out = buf.asUint8Array().slice().buffer as ArrayBuffer;
-    buf.destroy();
-    this.savedAt = this.pdf.getJournal().position;
+    const out = take(this.pdf.saveToBuffer(this.pdf.canBeSavedIncrementally() ? "incremental" : "compress"));
+    const next = mupdf.Document.openDocument(out, "application/pdf");
+    if (next.needsPassword() && !next.authenticatePassword(this.password)) {
+      next.destroy();
+      throw new Error("Die geschriebene Datei ließ sich nicht prüfen.");
+    }
+    if (next.countPages() !== this.count) {
+      next.destroy();
+      throw new Error("Die geschriebene Datei ist unvollständig.");
+    }
+    this.lists.clear();
+    this.pages.clear();
+    this.doc.destroy();
+    this.doc = next;
+    this.init();
+    this.savedAt = this.pdf!.getJournal().position;
+    this.unsaved = dirty;
     return out;
+  }
+  save(): ArrayBuffer {
+    return this.snapshot();
+  }
+  /** Erst nach erfolgreichem Schreiben auf die Platte aufrufen. */
+  markSaved() {
+    this.unsaved = false;
+  }
+
+  /** Wie angezeigt, auch mit ungespeicherten Anmerkungen; das Original bleibt unberührt. */
+  printPdf(pages: number[]): ArrayBuffer {
+    if (!this.pdf) return this.writePdf(pages);
+    const copy = mupdf.Document.openDocument(this.snapshot(), "application/pdf").asPDF()!;
+    try {
+      if (copy.needsPassword()) copy.authenticatePassword(this.password);
+      copy.disableJS();
+      copy.rearrangePages(pages);
+      copy.bake(true, true);
+      return take(copy.saveToBuffer("garbage,compress,encrypt=none"));
+    } finally {
+      copy.destroy();
+    }
+  }
+  private writePdf(pages: number[]): ArrayBuffer {
+    const buf = new mupdf.Buffer();
+    const out = new mupdf.DocumentWriter(buf, "pdf", "compress");
+    for (const i of pages) {
+      const page = this.page(i);
+      const dev = out.beginPage(page.getBounds());
+      page.run(dev, mupdf.Matrix.identity);
+      out.endPage();
+    }
+    out.close();
+    return take(buf);
   }
 
   attachment(name: string): ArrayBuffer {
@@ -516,4 +570,26 @@ export class MuBackend implements Backend {
     if (!buf) throw new Error("Anhang nicht lesbar.");
     return buf.asUint8Array().slice().buffer as ArrayBuffer;
   }
+}
+
+function take(buf: mupdf.Buffer): ArrayBuffer {
+  const out = buf.asUint8Array().slice().buffer as ArrayBuffer;
+  buf.destroy();
+  return out;
+}
+
+/** Baut ein PDF aus fertigen Seitenbildern (DjVu). */
+export function pdfFromJpegs(images: ArrayBuffer[], dpi: number): ArrayBuffer {
+  const pdf = new mupdf.PDFDocument();
+  for (const data of images) {
+    const img = new mupdf.Image(data);
+    const [w, h] = [(img.getWidth() * 72) / dpi, (img.getHeight() * 72) / dpi];
+    const res = pdf.newDictionary();
+    const xo = pdf.newDictionary();
+    xo.put("I", pdf.addImage(img));
+    res.put("XObject", xo);
+    pdf.insertPage(-1, pdf.addPage([0, 0, w, h], 0, res, `q ${w} 0 0 ${h} 0 0 cm /I Do Q`));
+    img.destroy();
+  }
+  return take(pdf.saveToBuffer("compress"));
 }

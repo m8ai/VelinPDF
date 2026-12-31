@@ -22,5 +22,8 @@ export interface Backend {
   redo?(): void;
   editState?(): EditState;
   save?(): ArrayBuffer;
+  markSaved?(): void;
+  /** Druckfertiges PDF der gewählten Seiten; ohne eigene Umsetzung aus Bildern gebaut. */
+  printPdf?(pages: number[]): ArrayBuffer;
   attachment?(name: string): ArrayBuffer;
 }
