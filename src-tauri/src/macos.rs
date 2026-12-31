@@ -122,6 +122,12 @@ define_class!(
             sheet_rect(page, self.mtm())
         }
 
+        /// Sonst rückt macOS das Blatt um den Druckerrand ein.
+        #[unsafe(method(locationOfPrintRect:))]
+        fn location_of_print_rect(&self, _rect: NSRect) -> NSPoint {
+            NSPoint::new(0.0, 0.0)
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let (Some(op), Some(gc)) = (NSPrintOperation::currentOperation(self.mtm()), NSGraphicsContext::currentContext()) else {
