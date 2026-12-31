@@ -1,9 +1,13 @@
-//! macOS-Eigenheiten: Menüleiste, Sprache der Systemdialoge und Drucken über PDFKit.
+//! macOS-Eigenheiten: Menüleiste, Sprache der Systemdialoge und Drucken.
 use objc2::rc::Retained;
-use objc2::{AnyThread, MainThreadMarker};
-use objc2_app_kit::{NSPrintInfo, NSPrintOperation, NSWindow};
-use objc2_foundation::{ns_string, NSArray, NSCopying, NSData, NSLocale, NSString, NSUserDefaults};
-use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSGraphicsContext, NSPrintInfo, NSPrintOperation, NSView, NSWindow};
+use objc2_core_graphics::CGContext;
+use objc2_foundation::{
+    ns_string, NSArray, NSCopying, NSData, NSLocale, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSUserDefaults,
+};
+use objc2_pdf_kit::{PDFDisplayBox, PDFDocument};
 use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
 use tauri::AppHandle;
 
@@ -89,7 +93,89 @@ pub fn install_menu(app: &AppHandle, de: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Bereitet den Druck eines PDFs ohne Zusatzränder vor: A4 auf A4 bleibt 100 %.
+struct Pages {
+    doc: Retained<PDFDocument>,
+    fit: bool,
+}
+
+define_class!(
+    /// Zeichnet je Blatt eine PDF-Seite. PDFKits eigener Druck verkleinert auf den
+    /// bedruckbaren Bereich und verschiebt dabei; hier bleibt A4 auf A4 bei 100 %.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Pages]
+    struct SheetView;
+
+    impl SheetView {
+        #[unsafe(method(knowsPageRange:))]
+        fn knows_page_range(&self, range: *mut NSRange) -> bool {
+            let n = unsafe { self.ivars().doc.pageCount() };
+            // Papier kann im Dialog gewechselt haben.
+            let paper = paper_size(self.mtm());
+            self.setFrameSize(NSSize::new(paper.width, paper.height * n as f64));
+            unsafe { *range = NSRange::new(1, n) };
+            true
+        }
+
+        #[unsafe(method(rectForPage:))]
+        fn rect_for_page(&self, page: isize) -> NSRect {
+            sheet_rect(page, self.mtm())
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let (Some(op), Some(gc)) = (NSPrintOperation::currentOperation(self.mtm()), NSGraphicsContext::currentContext()) else {
+                return;
+            };
+            let number = op.currentPage();
+            let Some(page) = (unsafe { self.ivars().doc.pageAtIndex((number - 1).max(0) as usize) }) else {
+                return;
+            };
+            let sheet = sheet_rect(number, self.mtm());
+            let context = gc.CGContext();
+            let cg = Some(&*context);
+            unsafe {
+                let turned = page.rotation().rem_euclid(180) != 0;
+                let size = page.boundsForBox(PDFDisplayBox::CropBox).size;
+                let (w, h) = if turned { (size.height, size.width) } else { (size.width, size.height) };
+                let sideways = (w > h) != (sheet.size.width > sheet.size.height) && w != h;
+                let (fw, fh) = if sideways { (h, w) } else { (w, h) };
+                let scale = if self.ivars().fit {
+                    (sheet.size.width / fw).min(sheet.size.height / fh)
+                } else {
+                    1.0
+                };
+                CGContext::save_g_state(cg);
+                CGContext::translate_ctm(
+                    cg,
+                    sheet.origin.x + sheet.size.width / 2.0,
+                    sheet.origin.y + sheet.size.height / 2.0,
+                );
+                if sideways {
+                    CGContext::rotate_ctm(cg, std::f64::consts::FRAC_PI_2);
+                }
+                CGContext::scale_ctm(cg, scale, scale);
+                CGContext::translate_ctm(cg, -w / 2.0, -h / 2.0);
+                page.drawWithBox_toContext(PDFDisplayBox::CropBox, &context);
+                CGContext::restore_g_state(cg);
+            }
+        }
+    }
+);
+
+/// Alle Blätter liegen lückenlos übereinander in einer Ansicht.
+fn sheet_rect(page: isize, mtm: MainThreadMarker) -> NSRect {
+    let paper = paper_size(mtm);
+    NSRect::new(NSPoint::new(0.0, paper.height * (page - 1) as f64), paper)
+}
+
+fn paper_size(mtm: MainThreadMarker) -> NSSize {
+    NSPrintOperation::currentOperation(mtm)
+        .map(|op| op.printInfo())
+        .unwrap_or_else(NSPrintInfo::sharedPrintInfo)
+        .paperSize()
+}
+
 fn operation(
     data: &[u8],
     fit: bool,
@@ -100,21 +186,19 @@ fn operation(
     info.setBottomMargin(0.0);
     info.setLeftMargin(0.0);
     info.setRightMargin(0.0);
-    info.setHorizontallyCentered(true);
-    info.setVerticallyCentered(true);
-    let mode = if fit {
-        PDFPrintScalingMode::PageScaleToFit
-    } else {
-        PDFPrintScalingMode::PageScaleNone
-    };
+    info.setHorizontallyCentered(false);
+    info.setVerticallyCentered(false);
     let data = NSData::with_bytes(data);
-    unsafe {
-        PDFDocument::initWithData(PDFDocument::alloc(), &data)
-            .and_then(|d| {
-                d.printOperationForPrintInfo_scalingMode_autoRotate(Some(info), mode, true, mtm)
-            })
-            .ok_or_else(|| "macOS konnte den Druck nicht vorbereiten.".into())
-    }
+    let doc = unsafe { PDFDocument::initWithData(PDFDocument::alloc(), &data) }
+        .ok_or("macOS konnte das PDF nicht lesen.")?;
+    let paper = info.paperSize();
+    let frame = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(paper.width, paper.height * unsafe { doc.pageCount() } as f64),
+    );
+    let view = SheetView::alloc(mtm).set_ivars(Pages { doc, fit });
+    let view: Retained<SheetView> = unsafe { msg_send![super(view), initWithFrame: frame] };
+    Ok(NSPrintOperation::printOperationWithView_printInfo(&view, info))
 }
 
 /// Öffnet den Druckdialog als Blatt am Fenster.
@@ -138,7 +222,7 @@ pub fn print(window: &NSWindow, data: &[u8], title: &str, fit: bool) -> Result<(
 pub fn print_to_file(data: &[u8], target: &str, fit: bool) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Drucken braucht den Hauptthread")?;
     let info = NSPrintInfo::sharedPrintInfo().copy();
-    info.setPaperSize(objc2_foundation::NSSize::new(595.0, 842.0));
+    info.setPaperSize(NSSize::new(595.0, 842.0));
     info.setJobDisposition(ns_string!("NSPrintSaveJob"));
     let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(target));
     unsafe {

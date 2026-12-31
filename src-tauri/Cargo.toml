@@ -27,8 +27,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-app-kit = { version = "0.3", features = ["NSPrintInfo", "NSPrintOperation", "NSWindow"] }
-objc2-pdf-kit = { version = "0.3", features = ["PDFDocument", "objc2-app-kit"] }
+objc2-app-kit = { version = "0.3", features = ["NSGraphicsContext", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSWindow", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", features = ["CGContext"] }
+objc2-pdf-kit = { version = "0.3", features = ["PDFDocument", "PDFPage", "objc2-app-kit", "objc2-core-graphics"] }
 
 [profile.release]
 codegen-units = 1

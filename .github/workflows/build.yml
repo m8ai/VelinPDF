@@ -40,12 +40,15 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --lib --manifest-path src-tauri/Cargo.toml
-      - run: npx tauri build ${{ matrix.args }}
       - name: Druckprobe (macOS)
         if: matrix.name == 'macos'
         run: |
-          cargo run --manifest-path src-tauri/Cargo.toml --example druckprobe -- tests/fixtures/sample.pdf druck.pdf
-          node tests/tools/check-print.mjs tests/fixtures/sample.pdf druck.pdf
+          node tests/tools/rotated.mjs gedreht.pdf
+          for f in tests/fixtures/sample.pdf tests/fixtures/mixed.pdf gedreht.pdf; do
+            cargo run -q --manifest-path src-tauri/Cargo.toml --example druckprobe -- "$f" druck.pdf
+            node tests/tools/check-print.mjs "$f" druck.pdf
+          done
+      - run: npx tauri build ${{ matrix.args }}
       - name: Starttest (macOS)
         if: matrix.name == 'macos'
         run: |
