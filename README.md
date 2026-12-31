@@ -34,7 +34,7 @@ Moderner, leichtgewichtiger Dokumentenbetrachter für Windows und macOS. Er orie
     cargo test --lib --manifest-path src-tauri/Cargo.toml
     npm run tauri build               # Installer für das aktuelle System
 
-Der Workflow in `.github/workflows/build.yml` baut Installer für Windows und macOS (Intel + Apple Silicon).
+Der Workflow in `.github/workflows/build.yml` baut Installer für Windows und macOS (Apple Silicon).
 
 | Ordner | Inhalt |
 |---|---|

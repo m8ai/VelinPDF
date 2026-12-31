@@ -2,7 +2,7 @@ Erste Version von VelinPDF, einem modernen, leichtgewichtigen Dokumentenbetracht
 
 ## Download
 - **Windows (64 Bit):** die Datei mit der Endung `-setup.exe`
-- **macOS 11 oder neuer (Intel und Apple Silicon):** die Datei mit der Endung `.dmg`
+- **macOS 11 oder neuer (nur Apple Silicon, also M1 oder neuer):** die Datei mit der Endung `.dmg`
 
 ## Erster Start
 Die Installer sind noch nicht signiert, deshalb erscheint beim ersten Start eine Warnung.
